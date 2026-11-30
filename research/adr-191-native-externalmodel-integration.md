@@ -30,23 +30,85 @@ flowchart LR
 
 Policy and Praxis are compiled into the Praxis AI image for the POC. MaaS contributes separate controller and API images. AIGC and gateway-controller each supply a controller image. The provider recorder is the sixth image and serves as the controlled upstream fixture. The controllers reconcile the route asynchronously while the request path uses the active Praxis configuration.
 
-### Publication and readiness
+### 1. Publish a model and make it ready
+
+```mermaid
+sequenceDiagram
+    participant A as AIGC
+    participant M as MaaS controller
+    participant G as Gateway controller
+    participant S as Stable Praxis Service
+    A->>M: 1. Publish resolved provider facts and source revision
+    M->>G: 2. Publish tenant Proxy, Policy and overlay
+    G->>G: 3. Render candidate revision and check endpoint readiness
+    G->>S: 3. Switch to ready revision and verify selected endpoints
+    G-->>M: 4. Report exact serving revision
+    M-->>A: 4. Acknowledge source and serving revisions
+```
 
 1. AIGC resolves provider endpoints, model/path settings, transport requirements, weights and credential references into revisioned routing facts. Secret bytes stay in Secrets.
 2. MaaS resolves those facts into one tenant configuration. It owns Proxy and Policy publication and associates eligible model references with the tenant. The shared ingress forwards to the Praxis Service.
 3. Gateway-controller renders a revision-specific configuration snapshot. It waits for a ready candidate endpoint before switching the stable Service and checks that the selected revision has ready endpoints. The controller reports desired, published and serving revisions so MaaS can distinguish completed writes from serving traffic.
 4. MaaS acknowledges the corresponding source and serving revisions. AIGC uses the acknowledgement to determine readiness and coordinate withdrawal. A tenant-level Policy alone is insufficient for model admission. The requested public model also needs effective entitlement.
 
-### Request and credential handling
+### 2. Authorize and forward a request
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant I as Tenant ingress
+    participant P as Standalone Praxis AI
+    participant A as MaaS API
+    participant U as Inference provider
+    C->>I: 1. Send request with MaaS key and public model
+    I->>P: 1. Forward to tenant Praxis Service
+    opt Authorization cache miss
+        P->>A: 2. Check key and public model over HTTPS with workload token
+        A-->>P: 2. Return authorization result
+    end
+    alt Allowed
+        P->>P: 3. Select provider, apply model and path, replace credentials
+        P->>U: 3. Forward over verified provider transport
+        U-->>P: Return inference response
+        P-->>I: Return or stream response
+        I-->>C: Deliver response
+    else Denied or uncached lookup fails
+        P-->>I: Return rejection
+        I-->>C: Deliver rejection
+    end
+```
 
 1. Praxis extracts the public model from the request body. Policy looks up authorization using the actual client key and the public model. The model is part of the cache scope.
 2. On an uncached lookup, the HTTPS callback sends the key and model to MaaS. The projected workload token authenticates the calling Praxis Pod. MaaS checks the key, tenant and subscription using its existing authorization logic. The client key and workload token have different purposes.
 3. Praxis selects a provider only after admission. The selected profile supplies the provider model and path. The credential stage removes caller authorization material and applies the selected provider's configured credential. Provider TLS is verified against the configured trust. Callback and provider trust can use distinct roots.
 4. The POC's positive and negative authorization TTLs were 60 seconds. An uncached callback failure denies the request. A previously cached allowance may survive revocation until expiry. The recorded test does not establish a production revocation deadline.
 
-### Withdrawal and failure handling
+### 3. Withdraw a model and verify sibling continuity
 
-MaaS recomputes the tenant configuration after the final reference is removed. The acknowledgement binds the source identity to the exact serving revision, so AIGC can wait before releasing provider state and credentials. The exercised sequence removed the last reference, deleted the ExternalModel, verified that the sibling could still reach its provider, and restored the withdrawn model through its APIs. An earlier run observed a request using the old route during pending withdrawal. The administrative cutoff remains a contract decision.
+```mermaid
+sequenceDiagram
+    participant T as Test operator
+    participant M as MaaS controller
+    participant G as Gateway controller
+    participant A as AIGC
+    participant P as Tenant Praxis
+    T->>M: 1. Delete final MaaSModelRef for the model
+    M->>G: 2. Publish reduced tenant configuration
+    G-->>M: 2. Confirm exact reduced revision is serving
+    T->>A: 3. Delete ExternalModel
+    A->>M: 3. Publish withdrawal state and await acknowledgement
+    M-->>A: 3. Acknowledge the matching source and serving revisions
+    A->>A: 3. Complete withdrawal cleanup
+    T->>P: 4. Probe withdrawn model and surviving sibling
+    P-->>T: 4. Withdrawn model denied; sibling succeeds
+```
+
+1. Delete the final MaaSModelRef for the target model. Leave the sibling reference in place.
+2. MaaS recomputes the tenant configuration. Gateway-controller reports when the reduced revision is serving. The test checks denial for the removed reference with independent before-and-after provider receipt reads.
+3. Delete the ExternalModel. AIGC waits for an acknowledgement that matches the withdrawal source identity and the serving revision before releasing the associated provider state and credentials.
+4. Repeat the denial and sibling probes. The withdrawn model has zero matching provider receipts. The sibling remains authorized and reaches its own provider. The test then restores the model and reference through their APIs and verifies successful inference after convergence.
+
+An earlier run observed a request using the old route during pending withdrawal. The administrative cutoff remains a contract decision.
 
 An earlier controller run lost the Service-selected endpoint during a valid update interleaved with oversized input. The candidate retained a ready endpoint in the tested interleaving. This evidence covers a specific schedule and leaves concurrent updates, mid-transition restart and old-revision cleanup for additional qualification.
 
