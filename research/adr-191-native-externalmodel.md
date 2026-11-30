@@ -12,6 +12,8 @@ On the ExtProc path, Praxis filters execute in an external processor. Envoy rese
 
 The [earlier V3 dataplane spike](praxis-maas-v3-data-path-spike.md) proposed retaining Authorino and Limitador via adapters during the first migration. ADR #191's candidate instead exercised a direct MaaS authorization callback. These are different policy integration choices. The callback result establishes entitlement behavior in the tested cases and leaves quota and metering equivalence to be demonstrated.
 
+The [POC integration walkthrough](adr-191-native-externalmodel-integration.md) links all six source branches and traces publication, request handling and withdrawal.
+
 ## Changes by repository and minimum scope
 
 Bases below identify the reviewed source trees. The qualified images also include uncommitted candidate changes on each base.
