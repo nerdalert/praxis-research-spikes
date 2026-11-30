@@ -13,6 +13,83 @@ This walkthrough accompanies the [research findings and parity assessment](adr-1
 | MaaS | [nerdalert/models-as-a-service](https://github.com/nerdalert/models-as-a-service/tree/codex/adr191-native-externalmodel-poc) | `05f78a83ead97a0d488f35dff2dd6baff4078d37` |
 | AIGC | [nerdalert/ai-gateway-controller](https://github.com/nerdalert/ai-gateway-controller/tree/codex/adr191-native-externalmodel-poc) | `8f6442c2efa695bd635ec3a3f12fb7ac5de2c96c` |
 
+## From Praxis ExtProc to standalone Praxis
+
+Both paths use Praxis AI for inference processing. The change is where those filters run, where authorization is enforced, and which component opens the provider connection.
+
+### ExtProc path
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant E as Tenant Envoy ingress
+    participant X as Praxis ExtProc
+    participant A as Tenant authorization
+    participant U as Inference provider
+    C->>E: 1. Send MaaS key and public model
+    E->>X: 2. Send request data for model extraction
+    X-->>E: 2. Return public model routing metadata
+    E->>A: 3. Authorize client and model
+    A-->>E: 3. Return decision
+    alt Authorized
+        E->>X: 4. Run post-auth provider selection and transformation
+        X-->>E: 4. Return mutations and clear route cache
+        E->>E: 5. Reselect provider route
+        E->>U: 5. Connect using mesh provider transport configuration
+        U-->>E: Return inference response
+        E-->>C: Deliver response
+    else Denied
+        E-->>C: Reject request
+    end
+```
+
+1. The client sends an inference request to the existing tenant ingress.
+2. Envoy invokes Praxis ExtProc for body-model extraction before model authorization.
+3. The tenant authorization chain checks client access to the public model.
+4. Post-auth Praxis ExtProc selects the provider and returns request mutations, including provider credentials as configured. Clearing the route cache causes Envoy to reevaluate routing.
+5. Envoy uses the generated provider route and Istio transport configuration to connect to the provider. Optional response processing is omitted from the diagram. [Pinned ExtProc configuration generator](https://github.com/nerdalert/ai-gateway-controller/blob/451495c2716d441dae18b6519d2e5840d2271359/pkg/tenant/extproc.go)
+
+### Standalone Praxis path
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant E as Tenant ingress
+    participant P as Standalone Praxis AI
+    participant M as MaaS API
+    participant U as Inference provider
+    C->>E: 1. Send MaaS key and public model
+    E->>P: 2. Forward through shared tenant ingress route
+    opt Authorization cache miss
+        P->>M: 3. Authorize key and public model
+        M-->>P: 3. Return decision
+    end
+    alt Authorized
+        P->>P: 4. Select provider, apply profile and replace credentials
+        P->>U: 5. Open verified provider connection
+        U-->>P: Return inference response
+        P-->>E: Return or stream response
+        E-->>C: Deliver response
+    else Denied
+        P-->>E: Reject request
+        E-->>C: Deliver rejection
+    end
+```
+
+1. The client keeps the tenant ingress and public model contract.
+2. The shared ingress route forwards to the tenant's standalone Praxis Service. Provider selection happens downstream of ingress.
+3. Praxis reads the public model and enforces the Policy decision. On a cache miss, MaaS checks the key and model via the authenticated HTTPS callback.
+4. Praxis selects the provider, applies its model and path, strips caller credentials and injects the provider credential.
+5. Praxis opens the provider connection using the configured TLS identity and trust. Production egress enforcement still needs qualification before retiring the corresponding mesh controls.
+
+| Responsibility | Praxis ExtProc lane | Standalone Praxis POC |
+| --- | --- | --- |
+| Model routing | ExtProc returns provider-selection mutations. Envoy reselects a generated provider route. | Praxis selects and dials the provider behind one shared tenant ingress route. |
+| Model access | Tenant authorization chain uses the extracted public model. | Praxis Policy enforces the model-specific MaaS callback decision before provider rewriting. |
+| Provider transport | Envoy and Istio configuration govern the provider connection. | Praxis applies configured provider trust and TLS identity. |
+| Readiness | ExternalModel exposure depends on generated route and tenant configuration. | AIGC readiness depends on MaaS acknowledgement of the exact serving revision. |
+| Migration | Current comparison baseline. | Keep existing routes and egress controls until cutover, rollback and enforcement parity are qualified. |
+
 ## How the components fit together
 
 ```mermaid
