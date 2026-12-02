@@ -177,7 +177,7 @@ sequenceDiagram
     M-->>A: 3. Acknowledge the matching source and serving revisions
     A->>A: 3. Complete withdrawal cleanup
     T->>P: 4. Probe withdrawn model and surviving sibling
-    P-->>T: 4. Withdrawn model denied; sibling succeeds
+    P-->>T: 4. Withdrawn model denied and sibling succeeds
 ```
 
 1. Delete the final MaaSModelRef for the target model. Leave the sibling reference in place.
