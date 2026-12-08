@@ -1,5 +1,9 @@
 # Demo Video Recordings
 
+## Praxis AI Semantic Routing
+
+https://github.com/user-attachments/assets/f8e3ee45-7b06-4e6b-a949-bd80bdf5cbc2
+
 ## Praxis Grid Intelligent Overflow Routing v1
 
 https://github.com/user-attachments/assets/6cb33a69-288d-4195-8f80-c6bc537f2d41
