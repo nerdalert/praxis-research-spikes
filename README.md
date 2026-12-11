@@ -80,6 +80,11 @@ Validates local A2A task-ownership routing, including task capture from SendMess
 
 ## Spikes
 
+### [ADR #191: Native ExternalModel Routing](research/adr-191-native-externalmodel/)
+
+Research findings, the parity assessment, and an integration walkthrough for
+routing ExternalModel traffic through the tenant’s standalone Praxis gateway.
+
 ### [Stateful Proxy Analysis](research/stateful-proxy/)
 
 Research and proposal material for Praxis state management across request metadata, local runtime state, shared hot-path state, durable business state, and configuration state.

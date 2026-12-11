@@ -1,6 +1,6 @@
 # ADR #191 proof of concept integration
 
-This walkthrough accompanies the [research findings and parity assessment](adr-191-native-externalmodel.md). The six branches are snapshots of the reviewed November 29 source candidate. Each commit adds the candidate patch on top of its original upstream base. The source trees matched the qualification closeout fingerprints before snapshotting. Published commits have new Git IDs and were not used to rebuild or redeploy the recorded images.
+This walkthrough accompanies the [research findings and parity assessment](README.md). The six branches are snapshots of the reviewed November 29 source candidate. Each commit adds the candidate patch on top of its original upstream base. The source trees matched the qualification closeout fingerprints before snapshotting. Published commits have new Git IDs and were not used to rebuild or redeploy the recorded images.
 
 ## Source branches
 
